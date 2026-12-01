@@ -247,12 +247,13 @@ instruction, is saved to `~/.type-fast/settings.json` and restored on launch.
 Press **⇧⌘M** in any app to show the minimal window and start recording right
 away. Speak, then press **⇧⌘M** again: the recording is transcribed by your
 provider, inserted at the cursor in the input box, and translated with the
-current languages and tone; the window then hides and the translation is pasted
-into your app, just like pressing **⇧⌘Space** (see [Auto-paste](#auto-paste)).
+current languages and tone. The window stays open so you can review the
+translation, which is copied to the clipboard when finished. Press
+**⇧⌘Space** to hide the window and paste it into your app
+(see [Auto-paste](#auto-paste)), or **Esc** to hide without pasting.
+Transcription and translation start when you stop recording, not while you speak.
 If nothing was recognized, or the transcription fails, the window stays up so
-you can see why. It also stays up, with the translation copied, if you click or
-type, or another app comes to the front, while it is transcribing, so nothing
-is pasted into an app you switched to.
+you can see why.
 If you switched to another app while recording, pressing **⇧⌘M** there stops
 the recording and brings Type Fast back with the transcript instead of pasting.
 

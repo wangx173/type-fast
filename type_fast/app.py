@@ -46,8 +46,8 @@ microphone until pressed again, then transcribes the speech with the active
 provider and inserts it into the input box, which translates it as usual.
 ⇧⌘M is a second global hotkey, registered while voice input is on: from any
 app it shows the compact window and starts recording, and pressed again it
-stops, waits for the transcript, then hides the window and pastes the result
-like the show/hide hotkey. The show/hide hotkey never records.
+stops, transcribes, and translates while keeping the result visible.
+The show/hide hotkey pastes the result and never records.
 Spoken input is cleaned of filler words and false starts by default (Settings ›
 Voice Input), and typed input can be too.
 """
@@ -762,20 +762,13 @@ class MainWindow(QMainWindow):
         # dropped. ``_voice_input`` records that the current input came from
         # speech, which picks the Clean Up Spoken Input setting; it lasts while
         # the last transcript (``_voice_text``) is still in the input.
-        # ``_hide_after_voice`` is the _voice_id of a transcription that, once
-        # inserted, hides the window and pastes (the voice hotkey), provided
-        # you haven't clicked or typed since pressing it (``_voice_hide_input``
-        # is autopaste.input_event_count() then). The time limit stops a
-        # recording without hiding: nobody asked to paste. ``_mic_request`` is
-        # the _voice_id of a recording waiting for macOS's microphone prompt.
+        # ``_mic_request`` identifies a recording waiting for mic permission.
         self.recorder = voice.Recorder(self)
         self.recorder.limit_reached.connect(self._stop_recording)
         self._voice_id = 0
         self._transcribing = False
         self._voice_input = False
         self._voice_text = ""
-        self._hide_after_voice: int | None = None
-        self._voice_hide_input: int | None = None
         self._mic_request: int | None = None
         self._register_voice_hotkey()
 
@@ -1095,7 +1088,7 @@ class MainWindow(QMainWindow):
     def dismiss(self, paste: bool = False) -> None:
         """Hide the window and return focus to the previously active app.
 
-        With ``paste`` (the show/hide or voice hotkey) and Auto-Paste on, a finished
+        With ``paste`` (the show/hide hotkey) and Auto-Paste on, a finished
         translation that hasn't been pasted yet is pasted into that app. If
         the translation is still running, the window hides right away and the
         paste waits for it to finish (see :meth:`_on_finished`).
@@ -1303,8 +1296,8 @@ class MainWindow(QMainWindow):
         """Handle the global voice hotkey, from any app.
 
         Shows the window (compact, if it was hidden) and starts recording;
-        pressed again, stops recording and, once the transcript is inserted,
-        hides the window and pastes like the show/hide hotkey.
+        pressed again, stops recording and translates the transcript, keeping
+        the window open for review.
         """
         if self._raise_open_dialog():
             return
@@ -1318,20 +1311,15 @@ class MainWindow(QMainWindow):
             self.isActiveWindow() and not self.isMinimized()
         ):
             # Pressed in an app you switched to: bring the transcript back
-            # here rather than paste into an app you may not mean.
+            # here without clearing the input or moving the cursor.
             if self.recorder.recording:
                 self._stop_recording()
             self._summon_keeping_cursor()
             return
-        if self.recorder.recording or self._transcribing:
-            # Noted before the transcription can finish on its thread.
-            self._voice_hide_input = autopaste.input_event_count()
         if self.recorder.recording:
-            self._stop_recording(hide_after=True)
+            self._stop_recording()
             return
         if self._transcribing:
-            # Pressed again while transcribing: hide once it is inserted.
-            self._hide_after_voice = self._voice_id
             return
         if not self.prefs.voice_input:
             return
@@ -1388,12 +1376,8 @@ class MainWindow(QMainWindow):
         self._set_status(f"Listening\u2026 ({stop} to stop)", "busy")
         self._reflect_voice()
 
-    def _stop_recording(self, hide_after: bool = False) -> None:
-        """Stop recording and transcribe it on a worker thread.
-
-        With ``hide_after`` (the voice hotkey), the window hides and pastes
-        once the transcript is inserted.
-        """
+    def _stop_recording(self) -> None:
+        """Stop recording and transcribe it on a worker thread."""
         if not self.recorder.recording:
             return
         recording = self.recorder.stop()
@@ -1412,8 +1396,6 @@ class MainWindow(QMainWindow):
         # which may be unknown. The translation prompt does the clean-up.
         self._voice_id += 1
         self._transcribing = True
-        if hide_after:
-            self._hide_after_voice = self._voice_id
         self._set_status("Transcribing\u2026", "busy")
         self._reflect_voice()
         thread = threading.Thread(
@@ -1451,17 +1433,6 @@ class MainWindow(QMainWindow):
     def _on_transcribed(self, voice_id: int, text: str) -> None:
         if voice_id != self._voice_id:
             return
-        hide = self._hide_after_voice == voice_id
-        self._hide_after_voice = None
-        if hide and (
-            autopaste.input_event_count() != self._voice_hide_input
-            or QApplication.activeModalWidget() is not None
-            or not self.isActiveWindow()
-        ):
-            # You clicked or typed while it transcribed, maybe in another
-            # app, another app came to the front, or a dialog is open: stay
-            # up rather than paste somewhere unexpected.
-            hide = False
         self._transcribing = False
         self._reflect_voice()
         text = text.strip()
@@ -1471,8 +1442,6 @@ class MainWindow(QMainWindow):
             return
         self._set_status("")
         self._insert_transcript(text)
-        if hide:
-            self.dismiss(paste=True)
 
     def _insert_transcript(self, text: str) -> None:
         """Insert ``text`` at the cursor and translate it right away."""
@@ -1496,7 +1465,6 @@ class MainWindow(QMainWindow):
     def _on_voice_error(self, voice_id: int, message: str) -> None:
         if voice_id == self._voice_id:
             self._transcribing = False
-            self._hide_after_voice = None
             self._voice_failed(message)
 
     def _voice_failed(self, message: str) -> None:
@@ -1507,7 +1475,6 @@ class MainWindow(QMainWindow):
     def _cancel_voice(self) -> None:
         """Stop listening and drop a transcription or permission prompt pending."""
         self._voice_id += 1
-        self._hide_after_voice = None
         if not (self.recorder.recording or self._transcribing):
             return
         self.recorder.cancel()
@@ -1643,10 +1610,6 @@ class MainWindow(QMainWindow):
         if state == Qt.ApplicationHidden:
             # Hiding the app (⌘H) doesn't always send the window a hide event.
             self._cancel_voice()
-        if state != Qt.ApplicationActive:
-            # Another app came forward while ⇧⌘M's transcription ran: don't
-            # hide and paste into it, even if Type Fast is back by then.
-            self._hide_after_voice = None
         if state == Qt.ApplicationActive:
             # Settings may have changed outside the app (e.g. the setup script);
             # if so, apply them to the current text too, not just the footer.
