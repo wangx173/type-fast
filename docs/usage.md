@@ -255,14 +255,14 @@ Transcription and translation start when you stop recording, not while you speak
 If nothing was recognized, or the transcription fails, the window stays up so
 you can see why.
 If you switched to another app while recording, pressing **⇧⌘M** there stops
-the recording and brings Type Fast back with the transcript instead of pasting.
+the recording and brings Type Fast back with the transcript.
 
 You can also dictate inside the window: click the 🎙 button at the bottom, or
 choose **Settings → Voice Input → Start Recording**, and click it again to
 stop. The text is inserted and translated, and the window stays up so you can
 edit before pasting with **⇧⌘Space**. The button turns red while it listens.
-Recordings stop by themselves after 5 minutes; the window then stays up
-without pasting, even if you started with **⇧⌘M**. Hiding the window, with
+Recordings stop by themselves after 5 minutes and are transcribed as usual.
+Hiding the window, with
 **⇧⌘Space** or **Esc**, discards a recording in progress; **⇧⌘Space** never
 starts one.
 
