@@ -219,8 +219,8 @@ DEBOUNCE_MS = 500
 DEFAULT_HOTKEY = "Shift+Cmd+Space"
 
 # Global voice hotkey, registered while voice input is on: it shows the window
-# and starts recording, and pressed again it stops, hides the window, and
-# pastes the result, like the show/hide hotkey.
+# and starts recording, and pressed again it stops and translates, keeping the
+# window open; the show/hide hotkey then hides it and pastes the result.
 VOICE_HOTKEY = "Shift+Cmd+M"
 
 # Window transparency presets: name -> (opacity while you are using Type Fast,

@@ -734,23 +734,22 @@ class WindowVoiceTests(unittest.TestCase):
         self.addCleanup(active.stop)
         return w
 
-    def test_voice_hotkey_records_then_hides_and_pastes(self) -> None:
+    def test_voice_hotkey_records_then_translates_without_hiding(self) -> None:
         w = self._voice_window()
         self.assertFalse(w.isVisible())
         with mock.patch.object(
             self.app_module.voice, "transcribe", return_value="how are you?"
         ):
-            w.toggle_voice()
+            w.voice_hotkey.activated.emit()
             self.assertTrue(w.isVisible())
             self.assertTrue(w.compact)
             self.assertTrue(w.recorder.recording)
-            w.toggle_voice()
+            self.assertEqual(self.calls, [])
+            w.voice_hotkey.activated.emit()
         self.assertFalse(w.recorder.recording)
         self.assertEqual(self.calls[-1][1], "how are you?")
-        self.assertFalse(w.isVisible())
-        # The translation is still running, so the paste waits for it.
-        self.assertIsNotNone(w._deferred_paste)
-        self.assertIsNone(w._hide_after_voice)
+        self.assertTrue(w.isVisible())
+        self.assertIsNone(w._deferred_paste)
         self.warnings.assert_not_called()
 
         request_id = self.calls[-1][0]
@@ -758,9 +757,17 @@ class WindowVoiceTests(unittest.TestCase):
             w._on_started(request_id)
             w._on_delta(request_id, "お元気ですか？")
             w._on_finished(request_id, "お元気ですか？")
-        paste.assert_called_once()
+        paste.assert_not_called()
+        self.assertTrue(w.isVisible())
+        self.assertEqual(w.output.toPlainText(), "お元気ですか？")
+        self.assertEqual(self.app.clipboard().text(), "お元気ですか？")
 
-    def test_voice_hotkey_during_transcription_hides_when_done(self) -> None:
+        with mock.patch.object(w, "_schedule_paste") as schedule:
+            w.toggle_visibility()
+        self.assertFalse(w.isVisible())
+        schedule.assert_called_once_with("お元気ですか？", w._shown_count)
+
+    def test_voice_hotkey_during_transcription_keeps_result_visible(self) -> None:
         w = self._voice_window()
         pending: list[_InlineThread] = []
 
@@ -774,13 +781,15 @@ class WindowVoiceTests(unittest.TestCase):
             w.toggle_voice()
             w.toggle_recording()  # stopped with the mic button: window stays
             self.assertTrue(w._transcribing)
-            self.assertIsNone(w._hide_after_voice)
             w.toggle_voice()  # pressed again while transcribing
             self.assertTrue(w.isVisible())
             self.assertFalse(w.recorder.recording)
             pending[0]._target(*pending[0]._args)
         self.assertEqual(w.input.toPlainText(), "hi")
-        self.assertFalse(w.isVisible())
+        self.assertTrue(w.isVisible())
+        self.assertEqual(len(pending), 2)  # one transcription, one translation
+        pending[1]._target(*pending[1]._args)
+        self.assertEqual(self.calls[-1][1], "hi")
 
     def test_input_during_transcription_keeps_window_up(self) -> None:
         w = self._voice_window()
@@ -848,7 +857,6 @@ class WindowVoiceTests(unittest.TestCase):
                 w.toggle_voice()
         summon.assert_called_once_with(compact=True)
         self.assertFalse(w.recorder.recording)
-        self.assertIsNone(w._hide_after_voice)
         self.assertEqual(w.input.toPlainText(), "hi")
         self.assertTrue(w.isVisible())
 
@@ -867,7 +875,6 @@ class WindowVoiceTests(unittest.TestCase):
             w.toggle_voice()
         self.assertTrue(w.isVisible())
         self.assertEqual(w.status.text(), "No speech was recognized")
-        self.assertIsNone(w._hide_after_voice)
 
     def test_voice_hotkey_error_keeps_window_up(self) -> None:
         w = self._voice_window()
@@ -879,7 +886,6 @@ class WindowVoiceTests(unittest.TestCase):
             w.toggle_voice()
         self.assertTrue(w.isVisible())
         self.assertIn("no deployment", self.warnings.call_args.args)
-        self.assertIsNone(w._hide_after_voice)
 
     def test_voice_hotkey_keeps_full_layout_of_shown_window(self) -> None:
         w = self._voice_window()
@@ -896,7 +902,7 @@ class WindowVoiceTests(unittest.TestCase):
         # Dictated at the cursor, not at the end.
         self.assertEqual(w.input.toPlainText(), "Hello you there")
 
-    def test_voice_hotkey_hide_waits_for_open_dialog(self) -> None:
+    def test_dialog_during_transcription_keeps_window_up(self) -> None:
         w = self._voice_window()
         with mock.patch.object(self.app_module.voice, "transcribe", return_value="hi"):
             w.toggle_voice()
@@ -940,15 +946,18 @@ class WindowVoiceTests(unittest.TestCase):
         self.assertTrue(w.isVisible())
         self.assertFalse(w.recorder.recording)
 
-    def test_dismiss_drops_pending_voice_hide(self) -> None:
+    def test_dismiss_drops_pending_voice_transcript(self) -> None:
         w = self._voice_window()
         w.summon()
         w._transcribing = True
         w.toggle_voice()
-        self.assertEqual(w._hide_after_voice, w._voice_id)
+        voice_id = w._voice_id
         w.dismiss()
-        self.assertIsNone(w._hide_after_voice)
         self.assertFalse(w._transcribing)
+        w._on_transcribed(voice_id, "stale transcript")
+        self.assertEqual(w.input.toPlainText(), "")
+        self.assertFalse(w.isVisible())
+        self.assertEqual(self.calls, [])
 
     def test_voice_hotkey_follows_voice_input_setting(self) -> None:
         w = self._voice_window()
